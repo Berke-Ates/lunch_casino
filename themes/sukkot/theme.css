@@ -1,0 +1,14 @@
+/* sukkot theme: palette + banner. Styling only; no layout-affecting rules beyond card top margin. */
+body { background: radial-gradient(ellipse at top, #1f4a22 0%, #08180a 75%) fixed; }
+h1, h3 { color: #f0e39a; text-shadow: 0 0 12px rgba(217,197,106,0.45); }
+.card { position: relative; z-index: 1; margin-top: 44px; background: #12301a; border-color: #d9c56a; box-shadow: 0 0 22px rgba(217,197,106,0.25); }
+.card::before { content: "🌿🍋🌾🍃🍎🌿🍋🌾🍃🍇🌿🍋🌾🍃🍎🌿🍋🌾🍃🍇🌿🍋🌾🍃🍎🌿🍋🌾🍃🍇🌿🍋🌾"; position: absolute; left: 14px; right: 14px; top: -27px; height: 34px; overflow: hidden; white-space: nowrap; font-size: 26px; line-height: 34px; letter-spacing: 6px; pointer-events: none; z-index: 2; }
+.card::after { content: "🍋"; position: absolute; top: 6px; right: 10px; font-size: 30px; opacity: 0.45; pointer-events: none; }
+.menu-sec, .menu-price, .voted, .voters { color: #8be28b; }
+.status-list li { border-left-color: #d9c56a; }
+select, .custom-input { border-color: #d9c56a; }
+button { background: linear-gradient(145deg, #d9c56a, #f0e39a); }
+button:hover { box-shadow: 0 0 15px #d9c56a; }
+.wheel-container { box-shadow: 0 0 40px rgba(217,197,106,0.5); }
+#winner-display { color: #f0e39a; text-shadow: 0 0 15px rgba(217,197,106,0.6); }
+#theme-fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }

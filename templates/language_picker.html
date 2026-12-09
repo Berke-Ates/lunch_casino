@@ -1,0 +1,15 @@
+{% if languages|length > 1 %}
+<div style="max-width:240px;margin:12px auto;text-align:center">
+    <label for="language-picker">{{ t("Language") }}</label>
+    <select id="language-picker" aria-label="{{ t('Language') }}">
+        {% for code in languages %}<option value="{{ code }}"{% if code == language %} selected{% endif %}>{{ language_name(code) }}</option>{% endfor %}
+    </select>
+</div>
+<script>
+    document.getElementById('language-picker').addEventListener('change', function () {
+        const target = new URL(location.href);
+        target.searchParams.set('lang', this.value);
+        location.href = target.toString();
+    });
+</script>
+{% endif %}

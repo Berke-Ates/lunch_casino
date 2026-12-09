@@ -1,0 +1,26 @@
+{
+  "users": [
+    "Alex",
+    "Sam",
+    "Jordan"
+  ],
+  "options": [
+    "Pizza",
+    "Salad",
+    "Sandwiches"
+  ],
+  "title": "Lunch Vote",
+  "default_language": "en",
+  "languages": [
+    "en"
+  ],
+  "menu_sources": [],
+  "menu_translation_online": false,
+  "theme_schedule": "themes/schedule.json",
+  "translations_dir": "local/translations",
+  "translation_cache": "data/translations.json",
+  "special_outcome": "Figure it out 🗣️",
+  "special_weight": 0.1,
+  "host": "127.0.0.1",
+  "port": 5000
+}

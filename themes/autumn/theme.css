@@ -1,0 +1,14 @@
+/* autumn theme: palette + banner. Styling only; no layout-affecting rules beyond card top margin. */
+body { background: radial-gradient(ellipse at top, #3a2414 0%, #1a0f08 70%) fixed; }
+h1, h3 { color: #ff9f45; text-shadow: 0 0 12px rgba(214,105,30,0.45); }
+.card { position: relative; z-index: 1; margin-top: 44px; background: #2b1b10; border-color: #d2691e; box-shadow: 0 0 22px rgba(214,105,30,0.25); }
+.card::before { content: "🍂🍁🎃🍂🌰🍁🍂🎃🍁🍂🌰🍂🍁🎃🍂🍁🍂🌰🍁🎃🍂🍁🍂🌰🍁🎃🍂🍁🍂🌰🍁🎃🍂🍁🍂🌰"; position: absolute; left: 14px; right: 14px; top: -27px; height: 34px; overflow: hidden; white-space: nowrap; font-size: 26px; line-height: 34px; letter-spacing: 6px; pointer-events: none; z-index: 2; }
+.card::after { content: "🍄"; position: absolute; top: 6px; right: 10px; font-size: 30px; opacity: 0.45; pointer-events: none; }
+.menu-sec, .menu-price, .voted, .voters { color: #e0a96d; }
+.status-list li { border-left-color: #d2691e; }
+select, .custom-input { border-color: #d2691e; }
+button { background: linear-gradient(145deg, #d2691e, #ff9f45); }
+button:hover { box-shadow: 0 0 15px #d2691e; }
+.wheel-container { box-shadow: 0 0 40px rgba(214,105,30,0.5); }
+#winner-display { color: #ff9f45; text-shadow: 0 0 15px rgba(214,105,30,0.6); }
+#theme-fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }

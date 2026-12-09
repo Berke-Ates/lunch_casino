@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="{{ language }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ t("Statistics & history") }} · {{ site_title }}</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍕</text></svg>
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=Roboto:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; }
+        body { font-family: 'Roboto', sans-serif; background: #0b0c10; color: #c5c6c7; max-width: 1400px; margin: 40px auto; padding: 20px; line-height: 1.55; }
+        h1, h2, h3 { font-family: 'Playfair Display', serif; color: #d4af37; }
+        h1 { text-align: center; text-transform: uppercase; letter-spacing: 2px; line-height: 1.2; }
+        h2 { margin-top: 0; font-size: 24px; }
+        h3 { font-size: 19px; }
+        a { color: #e6c45d; text-underline-offset: 4px; }
+        nav { display: flex; justify-content: center; gap: 24px; margin: 24px 0; flex-wrap: wrap; }
+        nav [aria-current] { color: #c5c6c7; }
+        .intro, .tracking { text-align: center; }
+        .muted { color: #b4bbc1; }
+        .card { background: #1f2833; border: 2px solid #d4af37; box-shadow: 0 0 20px rgba(212,175,55,.15); padding: 24px; border-radius: 12px; margin-bottom: 24px; min-width: 0; }
+        .filters { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 12px; margin: 26px 0; }
+        select, button { font: inherit; border-radius: 6px; padding: 9px 14px; border: 1px solid #d4af37; }
+        select { background: #0b0c10; color: #fff; }
+        button { background: #d4af37; color: #0b0c10; font-weight: 500; cursor: pointer; }
+        a:focus-visible, button:focus-visible, select:focus-visible { outline: 3px solid #45a29e; outline-offset: 4px; }
+        .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+        .metric { text-align: center; padding: 22px 12px; }
+        .metric strong { display: block; color: #e6c45d; font-size: 34px; line-height: 1.2; margin: 8px 0; }
+        .metric small { display: block; }
+        .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+        table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+        th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #43505f; overflow-wrap: anywhere; }
+        th { color: #e6c45d; font-weight: 500; }
+        .num { text-align: right; white-space: nowrap; }
+        .bar { height: 5px; background: #45a29e; border-radius: 4px; margin-top: 5px; }
+        .table-scroll { overflow-x: auto; }
+        .table-scroll table { min-width: 480px; }
+        .table-scroll th:first-child, .table-scroll td:first-child { min-width: 120px; white-space: nowrap; overflow-wrap: normal; }
+        .day-list { list-style: none; padding: 0; margin: 0; }
+        .day { border-top: 1px solid #52606e; padding: 16px 0; }
+        .day:last-child { padding-bottom: 0; }
+        .day-heading { color: #e6c45d; font-weight: 500; }
+        .outcome { color: #e8edef; margin: 6px 0; overflow-wrap: anywhere; }
+        .day-meta { margin: 0; font-size: 14px; }
+        .badge { font-family: 'Roboto', sans-serif; font-size: 12px; color: #d2f3f0; border: 1px solid #45a29e; padding: 2px 7px; border-radius: 20px; margin-left: 8px; white-space: nowrap; }
+        .empty { text-align: center; padding: 44px 24px; }
+        .notes { font-size: 14px; }
+        @media (max-width: 760px) { body { margin: 16px auto; padding: 14px; } h1 { font-size: 30px; } .columns { grid-template-columns: 1fr; gap: 0; } .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } .card { padding: 18px; } .metric { padding: 18px 10px; } .metric strong { font-size: 28px; } }
+        @media (max-width: 380px) { .metrics { grid-template-columns: 1fr; } nav { gap: 14px; } }
+    </style>
+    {% if theme %}<link rel="stylesheet" href="{{ url_for('theme_file', name=theme, filename='theme.css') }}">{% endif %}
+</head>
+<body>
+    <header>
+        <h1>🎰 {{ t("Statistics & history") }}</h1>
+        <p class="intro">{{ site_title }}</p>
+        <nav aria-label="{{ t("Main navigation") }}">
+            <a href="{{ url_for('index', theme=theme_choice) }}">{{ t("Today's vote") }}</a>
+            <a href="{{ url_for('history', period=period, theme=theme_choice) }}" aria-current="page">{{ t("Statistics & history") }}</a>
+        </nav>
+    </header>
+    {% include "language_picker.html" %}
+    <main>
+        <form class="filters" method="get" action="{{ url_for('history') }}">
+            <label for="period">{{ t("Show") }}</label>
+            <select id="period" name="period">
+                <option value="7" {% if period == '7' %}selected{% endif %}>{{ t("Last 7 days") }}</option>
+                <option value="30" {% if period == '30' %}selected{% endif %}>{{ t("Last 30 days") }}</option>
+                <option value="all" {% if period == 'all' %}selected{% endif %}>{{ t("All time") }}</option>
+            </select>
+            <input type="hidden" name="theme" value="{{ theme_choice }}">
+            <button type="submit">{{ t("Apply") }}</button>
+        </form>
+        <p class="tracking muted">{% if stats.first_recorded %}{{ t("Tracking since {date}. Earlier lunches were not saved.", date=format_date(stats.first_recorded)) }}{% else %}{{ t("Tracking starts with your next vote or spin. Earlier lunches were not saved.") }}{% endif %}</p>
+        {% if stats.days %}
+        <section class="metrics" aria-label="{{ t("Summary statistics") }}">
+            <div class="card metric">{{ t("Recorded days") }}<strong>{{ stats.recorded_days }}</strong><small>{{ t("Days with voting activity") }}</small></div>
+            <div class="card metric">{{ t("Completed spins") }}<strong>{{ stats.spins }}</strong><small>{{ t("Special outcomes: {count}", count=stats.special) }}</small></div>
+            <div class="card metric">{{ t("Participation") }}<strong>{{ stats.participation }}%</strong><small>{{ t("{responses} / {eligible} possible daily responses", responses=stats.responses, eligible=stats.eligible) }}</small></div>
+            <div class="card metric">{{ t("Passes") }}<strong>{{ stats.passes }}</strong><small>{{ t("{count} restaurant selections", count=stats.selections) }}</small></div>
+        </section>
+        <div class="columns">
+            <section class="card" aria-labelledby="vote-ranking">
+                <h2 id="vote-ranking">{{ t("Most picked") }}</h2>
+                {% if stats.restaurants %}
+                <table><thead><tr><th scope="col">{{ t("Restaurant") }}</th><th scope="col" class="num">{{ t("Votes") }}</th></tr></thead><tbody>
+                {% for item in stats.restaurants if item.votes %}<tr><td>{{ t(item.name) }}<div class="bar" style="width: {{ (item.votes / stats.max_votes * 100)|round }}%" aria-hidden="true"></div></td><td class="num">{{ item.votes }}</td></tr>{% endfor %}
+                </tbody></table>
+                {% else %}<p class="muted">{{ t("No restaurant selections in this period.") }}</p>{% endif %}
+            </section>
+            <section class="card" aria-labelledby="win-ranking">
+                <h2 id="win-ranking">{{ t("Wheel winners") }}</h2>
+                {% set winners = stats.wins_ranking | selectattr('wins') | list %}
+                {% if winners %}<table><thead><tr><th scope="col">{{ t("Restaurant") }}</th><th scope="col" class="num">{{ t("Wins") }}</th></tr></thead><tbody>
+                {% for item in winners %}<tr><td>{{ t(item.name) }}</td><td class="num">{{ item.wins }}</td></tr>{% endfor %}
+                </tbody></table>{% else %}<p class="muted">{{ t("No restaurant wins in this period.") }}</p>{% endif %}
+                <p class="notes muted">{{ t("{outcome} is recorded as an outcome, not a restaurant win. A wheel result records the decision, not a confirmed visit.", outcome=special_outcome) }}</p>
+            </section>
+        </div>
+        <section class="card" aria-labelledby="participation-heading">
+            <h2 id="participation-heading">{{ t("Who's joining in?") }}</h2>
+            <div class="table-scroll" tabindex="0" role="region" aria-label="{{ t("Voter participation; scroll horizontally for all columns") }}"><table><thead><tr><th scope="col">{{ t("Voter") }}</th><th scope="col" class="num">{{ t("Responses") }}</th><th scope="col" class="num">{{ t("Passes") }}</th><th scope="col" class="num">{{ t("Participation") }}</th></tr></thead><tbody>
+            {% for person in stats.people %}<tr><td>{{ person.name }}</td><td class="num">{{ person.responses }} / {{ person.eligible }}</td><td class="num">{{ person.passes }}</td><td class="num">{{ (100 * person.responses / person.eligible)|round|int }}%</td></tr>{% endfor %}
+            </tbody></table></div>
+        </section>
+        <section class="card" aria-labelledby="history-heading">
+            <h2 id="history-heading">{{ t("Daily history") }}</h2>
+            <ol class="day-list">
+            {% for day in stats.days %}
+            <li class="day">
+                <div class="day-heading"><time datetime="{{ day.date.isoformat() }}">{{ format_date(day.date) }}</time>{% if day.today %}<span class="badge">{{ t("Today · in progress") if not day.winner else t("Today") }}</span>{% endif %}</div>
+                <p class="outcome">{% if day.winner %}🎯 {{ t(day.winner) }}{% elif day.today %}{{ t("Voting open · wheel not spun") }}{% else %}{{ t("Wheel not spun") }}{% endif %}</p>
+                <p class="day-meta muted">{{ t("{responses} / {eligible} responses · {passes} passes · {selections} selections", responses=day.responses, eligible=day.eligible, passes=day.passes, selections=day.selections) }}</p>
+            </li>
+            {% endfor %}
+            </ol>
+        </section>
+        {% else %}
+        <section class="card empty"><h2>{% if stats.first_recorded %}{{ t("No lunches in this period") }}{% else %}{{ t("The ledger is waiting") }}{% endif %}</h2><p>{% if stats.first_recorded %}{{ t("Try a wider date range to see earlier votes and outcomes.") }}{% else %}{{ t("Cast a vote or spin the wheel. Your daily choices and results will appear here and stay saved for future lunches.") }}{% endif %}</p><a href="{{ url_for('index', theme=theme_choice) }}">{{ t("Back to today's vote →") }}</a></section>
+        {% endif %}
+    </main>
+</body>
+</html>

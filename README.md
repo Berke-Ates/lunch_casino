@@ -30,5 +30,5 @@ Built for trusted teams: no authentication. Anyone with access can view votes an
 
 ## License
 
-[Lunch Casino Noncommercial License 1.0](LICENSE). Fork it, spin it, feed your team.
+[Lunch Casino Noncommercial License 1.1](LICENSE). Fork it, spin it, feed your team.
 

@@ -1,4 +1,4 @@
-Lunch Casino Noncommercial License 1.0
+Lunch Casino Noncommercial License 1.1
 
 Copyright (c) 2026 Berke-Ates
 
@@ -9,7 +9,8 @@ project materials supplied under this license, including copies, modified
 versions, derivative works, and substantial portions of those materials.
 
 Subject to every condition of this license, you may use, reproduce, modify,
-and distribute the Software solely for strictly noncommercial purposes.
+and distribute the Software solely for strictly noncommercial purposes,
+including the employee recreation expressly permitted in Section 2.
 All rights not expressly granted are reserved. This is a source-available
 license, not an open-source license.
 
@@ -26,9 +27,9 @@ Prohibited uses include, without limitation:
      Software, or providing paid hosting, support, consulting, or other
      services involving the Software.
   b. Using the Software in, for, or in support of any business, commercial
-     activity, or for-profit operation, including internal use, employee
-     activities, business administration, and operations that reduce costs
-     or improve productivity.
+     activity, or for-profit operation, including business administration
+     and operations that reduce costs or improve productivity, except for
+     the employee recreation expressly permitted below.
   c. Incorporating, bundling, integrating, or offering the Software with any
      commercial product or service, including a free product or service
      that supports a commercial activity.
@@ -43,6 +44,19 @@ individual, nonprofit, educational institution, or other organization. A
 noncommercial label does not permit an activity with a direct or indirect
 commercial purpose or benefit. No commercial rights are granted by this
 license.
+
+Employee recreation exception: Notwithstanding the commercial-use
+restrictions above, an organization, including a for-profit business, may
+use, reproduce, modify, and host the Software internally and make it
+available to its employees at no charge solely for voluntary recreation
+and social activities, such as lunch voting and casual games. This use is
+considered noncommercial under this license, even if it incidentally
+improves employee morale, workplace relationships, or productivity.
+This exception does not permit selling the Software, providing paid
+services involving it, offering it as part of a commercial product or
+service, using it for advertising or marketing, or using it for business
+administration or operations beyond those recreational and social
+activities. All other conditions of this license continue to apply.
 
 3. Copies, modifications, and distribution
 

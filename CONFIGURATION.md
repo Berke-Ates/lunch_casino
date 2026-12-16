@@ -1,6 +1,6 @@
 # Lunch Casino configuration
 
-A small Flask lunch voter: pick food options, pass, spin a weighted tie-breaker, and keep daily history. Team members, food choices, menu sources, language dictionaries, and theme schedules are editable data files.
+A small Flask lunch voter: pick food options, pass, spin a weighted tie-breaker, and keep daily history. Food choices, menu sources, language dictionaries, and theme schedules are editable data files.
 
 ## Run locally
 
@@ -12,7 +12,7 @@ python3 -m venv .venv
 .venv/bin/python app.py
 ```
 
-Open <http://127.0.0.1:5000>. A fresh checkout has three example voters, three example food choices, no menu fetches, no online translation, no theme schedule, and no recorded votes. `host` and `port` in configuration change the listening address and port; `CAVEVOTE_HOST` and `CAVEVOTE_PORT` override them. This is a trusted-team app without authentication: anyone who can reach it can view votes/history and vote or spin as another member. Put access control in front of it before exposing it outside your team. Flask's built-in server is for local use.
+Open <http://127.0.0.1:5000>. A fresh checkout has three example food choices, no menu fetches, no online translation, no theme schedule, and no recorded votes. `host` and `port` in configuration change the listening address and port. `CAVEVOTE_HOST` and `CAVEVOTE_PORT` override them. This is a trusted-team app with self-selected display names. Anyone who can reach it can view votes and history. Put access control in front of it before exposing it outside your team. Flask's built-in server is for local use.
 
 ## Configure your team
 
@@ -28,14 +28,15 @@ Edit the lists directly:
 ```json
 {
   "title": "Our Lunch Vote",
-  "users": ["Alex", "Sam", "Jordan", "Taylor"],
   "options": ["Pizza", "Salad", "Sandwiches", "Soup"],
   "languages": ["en", "de"],
   "default_language": "en"
 }
 ```
 
-Omitted fields use `config.example.json` defaults. Names and options must be unique, nonempty strings. Names are voter identifiers; renaming a person starts a distinct history identity. Adding members or options during a day preserves existing ballots. After configuration reload, removed members disappear from the current voter picker and cannot submit new votes, but their saved votes still count for that day. Removed food options remain votable for an already recorded day and disappear the next day. Past daily records are retained.
+Omitted fields use the defaults. Options must be unique, nonempty strings. Removed food options remain votable for an already recorded day and disappear the next day.
+
+People enter a display name the first time they join and can change it on the voting page. Cavevote stores a voter ID and name in SQLite and remembers the voter with a one-year browser cookie renewed on each join or rename. Returning voters choose **Join today's vote** to take part that day. The old `users` setting is accepted for compatibility with existing config files. Participation now comes from the people who join each day's vote.
 
 `special_outcome` sets the tie-breaker's text, and `special_weight` sets its positive relative weight (default `0.1` versus `1` per tied food option). A sole leader wins outright. The special outcome is not a selectable food option. Keep its identifier unchanged once history exists to keep historical special-outcome statistics comparable.
 

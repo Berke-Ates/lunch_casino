@@ -1,10 +1,12 @@
 # Persistent voting history
 
-Votes, passes, custom options, and wheel outcomes are stored in SQLite. The default path is `data/cavevote.sqlite3`; set `CAVEVOTE_DATABASE` to choose another path. The database and its journal/WAL/SHM sidecars are private runtime files excluded by `.gitignore`.
+Voter profiles, daily rosters, votes, passes, custom options, and wheel outcomes are stored in SQLite. The default path is `data/cavevote.sqlite3`. Set `CAVEVOTE_DATABASE` to choose another path. The database and its journal/WAL/SHM sidecars are private runtime files excluded by `.gitignore`.
 
 The `/history` page shows 7-day, 30-day, and all-time statistics plus a flat daily list. Restaurant picks count once per voter and day. Passes count as responses, not restaurant votes. The configured special tie-breaker outcome is not counted as a restaurant win. Empty reads do not create recorded days.
 
-The saved daily roster preserves historical participation denominators. New configured members and food options can join the current day without discarding existing votes or the winner. After configuration reload, removed members disappear from the current voter picker and cannot submit new votes; their existing ballots remain saved and still count for that day. Removed food options remain votable for an already recorded day and disappear the next day. Historical records remain unchanged. Restart after editing team configuration. Changing a person's name changes their identity in future records; renaming the special outcome can change how old results are classified.
+Daily participation counts people who join the vote, including those who haven't responded yet. Visiting menus or history does not join the vote. Changing a display name keeps the voter's ID and saved ballot. Completed days retain their saved names and rosters.
+
+Existing records keep their saved rosters, ballots, and winners. During an open vote carried over from the old configured-roster system, saved votes and passes still count toward the decision. Spinning while someone who joined is still pending requires confirmation. Renaming the special outcome can change how old results are classified.
 
 ## Backups
 

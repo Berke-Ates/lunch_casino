@@ -9,7 +9,6 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
 DEFAULTS = {
-    'users': ['Alex', 'Sam', 'Jordan'],
     'options': ['Pizza', 'Salad', 'Sandwiches'],
     'title': 'Lunch Vote',
     'host': '127.0.0.1',
@@ -51,10 +50,12 @@ def _url(value, name):
 
 
 def validate(config):
-    unknown = set(config) - set(DEFAULTS)
+    unknown = set(config) - set(DEFAULTS) - {'users'}
     if unknown:
         raise ValueError(f'Unknown configuration keys: {", ".join(sorted(unknown))}')
-    for key in ('users', 'options', 'languages'):
+    if 'users' in config:
+        _strings(config['users'], 'users')
+    for key in ('options', 'languages'):
         _strings(config[key], key)
     for key in ('title', 'host', 'special_outcome', 'theme_schedule', 'translations_dir', 'translation_cache'):
         if not isinstance(config[key], str) or not config[key].strip():

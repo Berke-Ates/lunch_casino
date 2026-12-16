@@ -12,11 +12,12 @@ from settings import DEFAULTS, load_settings, validate
 class SettingsTests(unittest.TestCase):
     def test_example_is_generic_and_offline(self):
         config = load_settings('config.example.json')
-        self.assertEqual(config['users'], ['Alex', 'Sam', 'Jordan'])
+        self.assertNotIn('users', config)
+        self.assertNotIn('users', DEFAULTS)
         self.assertEqual(config['menu_sources'], [])
         self.assertFalse(config['menu_translation_online'])
 
-    def test_explicit_config_adds_members_food_and_locale(self):
+    def test_explicit_config_accepts_legacy_users_food_and_locale(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'config.json'
             path.write_text(json.dumps({'users': ['Taylor', 'Morgan'], 'options': ['Soup'],

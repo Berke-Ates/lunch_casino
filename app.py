@@ -1,7 +1,10 @@
-from flask import abort, send_from_directory, Flask, request, render_template, render_template_string, redirect, url_for, jsonify
+from collections import Counter
+from datetime import date
 import os
 import random
-from datetime import date
+import unicodedata
+
+from flask import abort, send_from_directory, Flask, request, render_template, render_template_string, redirect, url_for, jsonify, make_response
 import menus
 import themes
 import i18n
@@ -20,13 +23,14 @@ def theme_file(name, filename):
 # ==========================================
 # CONFIGURATION
 # ==========================================
-USERS = SETTINGS["users"]
 OPTIONS = SETTINGS["options"]
 
 FIGURE_IT_OUT = SETTINGS["special_outcome"]
 FIGURE_IT_OUT_WEIGHT = SETTINGS["special_weight"]
 
 PASS = "__pass__"  # vote sentinel: counts as voted, adds no votes
+BROWSER_COOKIE = "cavevote_browser"
+BROWSER_COOKIE_AGE = 365 * 24 * 60 * 60
 
 
 def current_language():
@@ -65,15 +69,39 @@ def get_store():
 
 
 def current_state():
-    return get_store().current(date.today(), USERS, OPTIONS)
+    return get_store().current(date.today(), (), OPTIONS)
+
+
+def active_voters(state):
+    names = state.get("names", {})
+    return [voter for voter in state["users"] if voter in names or state["votes"].get(voter)]
+
+
+def lobby_names(state, voters):
+    saved_names = state.get("names", {})
+    names = {voter: saved_names.get(voter, voter) for voter in voters}
+    counts = Counter(name.casefold() for name in names.values())
+    used = set(counts)
+    suffixes = Counter()
+    for voter, name in names.items():
+        key = name.casefold()
+        if counts[key] > 1:
+            while True:
+                suffixes[key] += 1
+                label = f"{name} ({suffixes[key]})"
+                if label.casefold() not in used:
+                    break
+            used.add(label.casefold())
+            names[voter] = label
+    return names
 
 
 def get_vote_counts(state):
     """Number of users who picked each base and custom option (votes are not split)."""
     all_options = state["options"] + state["custom_options"]
     counts = {option: 0 for option in all_options}
-    for user_votes in state["votes"].values():
-        for vote in set(user_votes):
+    for voter in active_voters(state):
+        for vote in set(state["votes"].get(voter, [])):
             if vote in counts:
                 counts[vote] += 1
     return counts
@@ -93,14 +121,39 @@ def get_wheel(state):
     wheel.append((FIGURE_IT_OUT, FIGURE_IT_OUT_WEIGHT))
     return [o for o, _ in wheel], [w for _, w in wheel]
 
-def get_voters(state):
-    """Maps each option to the list of users who voted for it."""
-    voters = {}
-    for user in USERS:
-        for vote in state["votes"][user]:
-            if vote != PASS:
-                voters.setdefault(vote, []).append(user)
-    return voters
+def lobby_state(state):
+    users = active_voters(state)
+    ballots = {user: state["votes"].get(user, []) for user in users}
+    status = {user: bool(ballot) for user, ballot in ballots.items()}
+    wheel_options, wheel_weights = get_wheel(state)
+    return dict(
+        date=state["date"].isoformat(), users=users, names=lobby_names(state, users),
+        options=state["options"] + state["custom_options"], status=status,
+        passed={user: PASS in ballot for user, ballot in ballots.items()},
+        votes={user: [vote for vote in ballot if vote != PASS] for user, ballot in ballots.items()},
+        wheel_options=wheel_options, wheel_weights=wheel_weights, total_votes=sum(wheel_weights),
+        all_voted=all(status.values()), winner=state["winner"],
+    )
+
+
+def browser_token():
+    return request.cookies.get(BROWSER_COOKIE, "")
+
+
+def display_name():
+    name = request.form.get("name", "")
+    if any(unicodedata.category(character) == "Cc" for character in name):
+        return None
+    name = name.strip()
+    return name if 1 <= len(name) <= 50 else None
+
+
+def voting_redirect(token=None):
+    response = redirect(url_for("index", theme=request.args.get("theme"), lang=request.args.get("lang")))
+    if token:
+        response.set_cookie(BROWSER_COOKIE, token, max_age=BROWSER_COOKIE_AGE, httponly=True,
+                            samesite="Lax", secure=request.is_secure)
+    return response
 
 # ==========================================
 # HTML TEMPLATES
@@ -121,9 +174,12 @@ INDEX_TEMPLATE = """
         .voted { color: #45a29e; font-weight: bold; text-shadow: 0 0 5px rgba(69,162,158,0.5); }
         .pending { color: #f2a900; }
 
-        select { width: 100%; padding: 10px; margin-bottom: 20px; background: #0b0c10; color: #fff; border: 1px solid #d4af37; border-radius: 6px; font-size: 16px; outline: none; }
         button { display: block; width: 100%; padding: 15px; font-size: 18px; font-weight: bold; cursor: pointer; background: linear-gradient(145deg, #d4af37, #aa8623); color: #000; border: none; border-radius: 25px; text-transform: uppercase; letter-spacing: 1px; transition: transform 0.2s, box-shadow 0.2s; margin-top: 25px;}
         button:hover { transform: scale(1.02); box-shadow: 0 0 15px #d4af37; }
+        .identity { margin-bottom: 24px; overflow-wrap: anywhere; }
+        .identity summary { color: #d4af37; cursor: pointer; }
+        .name-label { color: #d4af37; display: block; margin: 12px 0 8px; }
+        .name-input { box-sizing: border-box; width: 100%; }
 
         /* --- DICE CHECKBOX STYLING --- */
         input[type="checkbox"] { display: none; } /* Hide the default boring checkbox */
@@ -248,24 +304,37 @@ INDEX_TEMPLATE = """
     <div class="card">
         <h3>{{ t("Place Your Bets") }} ({{ display_date }})</h3>
 
+        {% if profile %}
+        <div class="identity">
+            <p>{{ t("Your display name") }} <strong>{{ profile.display_name }}</strong></p>
+            <details>
+                <summary>{{ t("Change name") }}</summary>
+                <form action="{{ url_for('rename', theme=request.args.get('theme'), lang=request.args.get('lang')) }}" method="post">
+                    <label for="rename-name" class="name-label">{{ t("Display name") }}</label>
+                    <input type="text" name="name" id="rename-name" class="custom-input name-input" value="{{ profile.display_name }}" autocomplete="nickname" required>
+                    <button type="submit">{{ t("Save name") }}</button>
+                </form>
+            </details>
+        </div>
+        {% endif %}
         <div id="bet-area">
         {% if winner %}
             <p style="text-align: center; font-size: 20px; color: #45a29e;">{{ t("The wheel has spun. Bets are locked!") }}</p>
+        {% elif not joined %}
+            <form action="{{ url_for('join', theme=request.args.get('theme'), lang=request.args.get('lang')) }}" method="post">
+                {% if not profile %}
+                    <label for="join-name" class="name-label">{{ t("Display name") }}</label>
+                    <input type="text" name="name" id="join-name" class="custom-input name-input" autocomplete="nickname" required>
+                {% endif %}
+                <button type="submit">{{ t("Join today's vote") }}</button>
+            </form>
         {% else %}
-            <form action="/vote" method="POST">
-                <label style="color:#d4af37; display:block; margin-bottom:8px;"><strong>{{ t("Who is betting?") }}</strong></label>
-                <select name="user" id="user-select" required>
-                    <option value="" disabled selected>{{ t("Select your alias...") }}</option>
-                    {% for user in users %}
-                        <option value="{{ user }}" data-name="{{ user }}">{{ user }}{% if status[user] %}{{ t(" (change bet)") }}{% endif %}</option>
-                    {% endfor %}
-                </select>
-
+            <form action="{{ url_for('vote', theme=request.args.get('theme'), lang=request.args.get('lang')) }}" method="post">
                 <label style="color:#d4af37; display:block; margin-bottom:12px;"><strong>{{ t("Roll for your cravings:") }}</strong></label>
                 <div class="options-grid" id="options-grid">
                     {% for option in options %}
                         <label class="dice-label">
-                            <input type="checkbox" name="options" value="{{ option }}">
+                            <input type="checkbox" name="options" value="{{ option }}"{% if option in own_votes %} checked{% endif %}>
                             <span class="dice-icon">🎲</span>
                             <span class="option-text">{{ t(option) }}</span>
                         </label>
@@ -290,9 +359,10 @@ INDEX_TEMPLATE = """
 
     <div class="card">
         <h3>{{ t("Lobby Status") }}</h3>
+        <p id="empty-lobby"{% if status %} hidden{% endif %}>{{ t("No one has joined today yet.") }}</p>
         <ul class="status-list" id="status-list">
             {% for user, has_voted in status.items() %}
-                <li>{{ user }} &mdash;
+                <li>{{ names[user] }} &mdash;
                     {% if has_voted and passed[user] %} <span class="voted">{{ t("Doesn't care 🤷") }}</span>
                     {% elif has_voted %} <span class="voted">{{ t("Locked In ✓") }}</span>
                         <span class="picks">{{ option_names(votes[user]) }}</span>
@@ -319,15 +389,6 @@ INDEX_TEMPLATE = """
 
     {% if theme %}<script src="/theme/{{ theme }}/theme.js"></script>{% endif %}
     <script>
-        const votes = {{ votes | tojson }};
-        const sel = document.getElementById('user-select');
-        if (sel) sel.addEventListener('change', () => {
-            const mine = votes[sel.value] || [];
-            if (!mine.length) return;  // no saved bet: keep selections made before picking user
-            const boxes = document.querySelectorAll('input[name="options"]');
-            boxes.forEach(b => { b.checked = mine.includes(b.value); });
-            document.querySelector('input[name="custom_option"]').value = '';
-        });
         const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
         const messages = {{ messages | tojson }};
         const tr = key => messages[key] ?? key;
@@ -483,8 +544,10 @@ INDEX_TEMPLATE = """
         }
 
         async function triggerSpin() {
+            const warning = tr("Are you sure? Not everyone has voted yet. This cannot be undone.");
+            let confirmed = false;
             if (!allVoted && !knownWinner) {
-                const confirmed = confirm(tr("Are you sure? Not everyone has voted yet. This cannot be undone."));
+                confirmed = confirm(warning);
                 if (!confirmed) return;
             }
 
@@ -492,9 +555,29 @@ INDEX_TEMPLATE = """
             btn.disabled = true;
             btn.innerText = tr("SPINNING...");
 
-            const response = await fetch('/spin', {method: 'POST'});
-            const data = await response.json();
-            await revealWinner(data.winner, tr("🎉 Winner"));
+            const postSpin = accepted => fetch('/spin', {
+                method: 'POST', body: new URLSearchParams(accepted ? {confirm: '1'} : {})
+            });
+            try {
+                let response = await postSpin(confirmed);
+                if (response.status === 409 && !confirmed) {
+                    if (knownWinner || !confirm(warning)) return;
+                    response = await postSpin(true);
+                }
+                if (!response.ok) return;
+                const data = await response.json();
+                if (data.date !== lastDate) { location.reload(); return; }
+                if (revealed) return;
+                renderLobby(data);
+                renderWheel(data);
+                await revealWinner(data.winner, tr("🎉 Winner"));
+            } catch (e) { /* transient; the wheel can be spun again */ }
+            finally {
+                if (!revealed) {
+                    btn.disabled = false;
+                    btn.innerText = tr("SPIN THE WHEEL!");
+                }
+            }
         }
 
         let revealed = false;
@@ -515,17 +598,14 @@ INDEX_TEMPLATE = """
 
         // --- Live updates: poll server state, patch DOM in place ---
         function renderLobby(d) {
+            document.getElementById('empty-lobby').hidden = d.users.length > 0;
             document.getElementById('status-list').innerHTML = d.users.map(u => {
                 let st;
                 if (d.status[u] && d.passed[u]) st = `<span class="voted">${esc(tr("Doesn't care 🤷"))}</span>`;
                 else if (d.status[u]) st = `<span class="voted">${esc(tr("Locked In ✓"))}</span> <span class="picks">${esc(d.votes[u].map(tr).join(', '))}</span>`;
                 else st = `<span class="pending">${esc(tr("Deciding..."))}</span>`;
-                return `<li>${esc(u)} &mdash; ${st}</li>`;
+                return `<li>${esc(d.names[u])} &mdash; ${st}</li>`;
             }).join('');
-            document.querySelectorAll('#user-select option[data-name]').forEach(o => {
-                const u = o.dataset.name;
-                o.textContent = u + (d.status[u] ? tr(' (change bet)') : '');
-            });
         }
 
         function addNewOptions(opts) {
@@ -554,7 +634,6 @@ INDEX_TEMPLATE = """
                 const d = await (await fetch('/state.json', {cache: 'no-store'})).json();
                 if (d.date !== lastDate) { location.reload(); return; }
                 if (!spinning) {
-                    Object.assign(votes, d.votes);
                     renderLobby(d);
                     addNewOptions(d.options);
                     renderWheel(d);
@@ -611,69 +690,69 @@ INDEX_TEMPLATE = """
 @app.route("/", methods=["GET"])
 def index():
     state = current_state()
-
-    status = {user: len(state["votes"][user]) > 0 for user in USERS}
-
-
-    # Render all standard options plus any custom ones added today
-    all_daily_options = state["options"] + state["custom_options"]
-
-    wheel_options, wheel_weights = get_wheel(state)
+    profile = get_store().browser_profile(browser_token())
+    voter_id = profile["voter_id"] if profile else None
+    lobby = lobby_state(state)
 
     pick = request.args.get("theme") or request.cookies.get("theme")
     chosen_theme = themes.active(pick)
-    return render_template_string(
+    response = make_response(render_template_string(
         INDEX_TEMPLATE,
+        **lobby,
         theme=chosen_theme,
         theme_choice=pick if pick in ("none",) or themes.exists(pick) else "auto",
         theme_auto=themes.info(themes.scheduled()) if themes.scheduled() else None,
         theme_list=themes.listing(),
-        options=all_daily_options,
-        status=status,
-        passed={u: PASS in state["votes"][u] for u in USERS},
-        users=USERS,
-        votes={u: [v for v in state["votes"][u] if v != PASS] for u in USERS},
-        winner=state["winner"],
-        wheel_options=wheel_options,
-        wheel_weights=wheel_weights,
-        total_votes=sum(wheel_weights),
-        all_voted=all(status.values()),
-        current_date=state["date"].isoformat(),
-        display_date=i18n.format_date(state["date"], current_catalog())
-    )
+        profile=profile,
+        joined=voter_id in state.get("names", {}),
+        own_votes=lobby["votes"].get(voter_id, []),
+        current_date=lobby["date"],
+        display_date=i18n.format_date(state["date"], current_catalog()),
+    ))
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 @app.route("/state.json", methods=["GET"])
 def state_json():
-    state = current_state()
-    wheel_options, wheel_weights = get_wheel(state)
-    status = {u: len(state["votes"][u]) > 0 for u in USERS}
-    return jsonify(
-        date=state["date"].isoformat(),
-        users=USERS,
-        options=state["options"] + state["custom_options"],
-        status=status,
-        passed={u: PASS in state["votes"][u] for u in USERS},
-        votes={u: [v for v in state["votes"][u] if v != PASS] for u in USERS},
-        wheel_options=wheel_options,
-        wheel_weights=wheel_weights,
-        total_votes=sum(wheel_weights),
-        all_voted=all(status.values()),
-        winner=state["winner"],
-    )
+    return jsonify(lobby_state(current_state()))
 
 @app.route("/menus.json", methods=["GET"])
 def menus_json():
     return jsonify(menus.get_menus(lang=current_language()))
 
+
+@app.route("/join", methods=["POST"])
+def join():
+    try:
+        token = get_store().join_browser(date.today(), OPTIONS, browser_token(), display_name())
+    except ValueError:
+        abort(400, i18n.translate(current_catalog(), "Enter a display name of 1–50 characters without control characters."))
+    return voting_redirect(token)
+
+
+@app.route("/rename", methods=["POST"])
+def rename():
+    token = browser_token()
+    try:
+        renamed = get_store().rename_browser(date.today(), token, display_name())
+    except ValueError:
+        abort(400, i18n.translate(current_catalog(), "Enter a display name of 1–50 characters without control characters."))
+    return voting_redirect(token if renamed else None)
+
+
 @app.route("/vote", methods=["POST"])
 def vote():
-    user = request.form.get("user")
+    store = get_store()
+    profile = store.browser_profile(browser_token())
+    if profile is None:
+        return voting_redirect()
+    user = profile["voter_id"]
     selected_options = request.form.getlist("options")
     custom_option = request.form.get("custom_option", "").strip()[:25]
 
     def record_vote(state):
-        if state["winner"] or user not in USERS:
-            return
+        if user not in state.get("names", {}):
+            return False
         if request.form.get("pass"):
             state["votes"][user] = [PASS]
             return
@@ -684,8 +763,8 @@ def vote():
         allowed = set(state["options"] + state["custom_options"])
         state["votes"][user] = list(dict.fromkeys(option for option in selected_options if option in allowed))
 
-    get_store().update(date.today(), USERS, OPTIONS, record_vote)
-    return redirect(url_for("index"))
+    store.update(date.today(), (), OPTIONS, record_vote)
+    return voting_redirect()
 
 @app.route("/wheel", methods=["GET"])
 def wheel():
@@ -693,13 +772,18 @@ def wheel():
 
 @app.route("/spin", methods=["POST"])
 def spin():
-    def choose_winner(state):
-        if not state["winner"]:
-            valid_options, weights = get_wheel(state)
-            state["winner"] = random.choices(valid_options, weights=weights, k=1)[0]
+    confirmed = request.form.get("confirm") == "1"
 
-    state = get_store().update(date.today(), USERS, OPTIONS, choose_winner)
-    return jsonify({"winner": state["winner"]})
+    def choose_winner(state):
+        if not confirmed and any(not state["votes"].get(user) for user in active_voters(state)):
+            return False
+        valid_options, weights = get_wheel(state)
+        state["winner"] = random.choices(valid_options, weights=weights, k=1)[0]
+
+    state = get_store().update(date.today(), (), OPTIONS, choose_winner)
+    if not state["winner"]:
+        return jsonify(pending=True), 409
+    return jsonify(lobby_state(state))
 
 
 @app.route("/history", methods=["GET"])

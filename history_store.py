@@ -2,9 +2,16 @@
 from collections import Counter
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
+import hashlib
 import json
 from pathlib import Path
+import re
+import secrets
 import sqlite3
+from uuid import uuid4
+
+
+BROWSER_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
 class HistoryStore:
@@ -15,12 +22,23 @@ class HistoryStore:
     def connection(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(str(self.path), timeout=30)
+        connection.row_factory = sqlite3.Row
         try:
             connection.execute("CREATE TABLE IF NOT EXISTS days (date TEXT PRIMARY KEY, snapshot TEXT NOT NULL)")
+            connection.execute("""CREATE TABLE IF NOT EXISTS browser_profiles (
+                token_hash TEXT PRIMARY KEY, voter_id TEXT UNIQUE NOT NULL, display_name TEXT NOT NULL
+            )""")
             connection.commit()
             yield connection
         finally:
             connection.close()
+
+    @contextmanager
+    def write_connection(self):
+        with self.connection() as connection, connection:
+            # Serialize profile changes, ballots, and winner selection.
+            connection.execute("BEGIN IMMEDIATE")
+            yield connection
 
     @staticmethod
     def empty(day, users, options):
@@ -39,8 +57,7 @@ class HistoryStore:
 
     @staticmethod
     def reconcile(snapshot, users, options):
-        # Keep this day's original roster/choices for saved ballots and statistics.
-        # New configuration entries join today; removals take full effect tomorrow.
+        # Keep the original roster and choices for saved ballots and statistics.
         snapshot["users"] = list(dict.fromkeys(snapshot["users"] + list(users)))
         snapshot["options"] = list(dict.fromkeys(snapshot["options"] + list(options)))
         snapshot["custom_options"] = [option for option in snapshot["custom_options"] if option not in snapshot["options"]]
@@ -48,29 +65,85 @@ class HistoryStore:
             snapshot["votes"].setdefault(user, [])
         return snapshot
 
+    def load_day(self, connection, day):
+        row = connection.execute("SELECT snapshot FROM days WHERE date = ?", (day.isoformat(),)).fetchone()
+        return self.decode(row[0]) if row else None
+
+    def save_day(self, connection, snapshot):
+        connection.execute("INSERT INTO days (date, snapshot) VALUES (?, ?) "
+                           "ON CONFLICT(date) DO UPDATE SET snapshot = excluded.snapshot",
+                           (snapshot["date"].isoformat(), self.encode(snapshot)))
+
     def current(self, day, users, options):
         with self.connection() as connection:
-            row = connection.execute("SELECT snapshot FROM days WHERE date = ?", (day.isoformat(),)).fetchone()
-        return self.reconcile(self.decode(row[0]), users, options) if row else self.empty(day, users, options)
+            snapshot = self.load_day(connection, day)
+        if snapshot is None:
+            return self.empty(day, users, options)
+        return snapshot if snapshot["winner"] else self.reconcile(snapshot, users, options)
 
     def update(self, day, users, options, mutate):
+        with self.write_connection() as connection:
+            saved = self.load_day(connection, day)
+            if saved and saved["winner"]:
+                return saved
+            snapshot = self.reconcile(saved, users, options) if saved else self.empty(day, users, options)
+            if mutate(snapshot) is not False and (saved or snapshot["winner"] or any(snapshot["votes"].values())):
+                self.save_day(connection, snapshot)
+            return snapshot
+
+    @staticmethod
+    def find_browser(connection, token):
+        if not BROWSER_TOKEN.fullmatch(token):
+            return None
+        token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
+        return connection.execute("SELECT voter_id, display_name FROM browser_profiles WHERE token_hash = ?",
+                                  (token_hash,)).fetchone()
+
+    def browser_profile(self, token):
+        if not token:
+            return None
         with self.connection() as connection:
-            # Hold the write lock across read, winner selection, and save: workers
-            # cannot lose each other's votes or choose different winners.
-            connection.execute("BEGIN IMMEDIATE")
-            try:
-                row = connection.execute("SELECT snapshot FROM days WHERE date = ?", (day.isoformat(),)).fetchone()
-                snapshot = self.reconcile(self.decode(row[0]), users, options) if row else self.empty(day, users, options)
-                mutate(snapshot)
-                if row or snapshot["winner"] or any(snapshot["votes"].values()):
-                    connection.execute("INSERT INTO days (date, snapshot) VALUES (?, ?) "
-                                       "ON CONFLICT(date) DO UPDATE SET snapshot = excluded.snapshot",
-                                       (day.isoformat(), self.encode(snapshot)))
-                connection.commit()
-                return snapshot
-            except Exception:
-                connection.rollback()
-                raise
+            return self.find_browser(connection, token)
+
+    def join_browser(self, day, options, token, name):
+        with self.write_connection() as connection:
+            snapshot = self.load_day(connection, day)
+            if snapshot and snapshot["winner"]:
+                return None
+            profile = self.find_browser(connection, token)
+            if profile:
+                voter_id, name = profile
+            else:
+                if name is None:
+                    raise ValueError("Invalid display name")
+                token = secrets.token_urlsafe(32)
+                token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
+                voter_id = f"browser-v1:{uuid4().hex}"
+                connection.execute("INSERT INTO browser_profiles VALUES (?, ?, ?)", (token_hash, voter_id, name))
+
+            snapshot = self.reconcile(snapshot, (), options) if snapshot else self.empty(day, (), options)
+            names = snapshot.setdefault("names", {})
+            if voter_id not in names:
+                snapshot["users"].append(voter_id)
+                snapshot["votes"][voter_id] = []
+                names[voter_id] = name
+                self.save_day(connection, snapshot)
+            return token
+
+    def rename_browser(self, day, token, name):
+        with self.write_connection() as connection:
+            profile = self.find_browser(connection, token)
+            if profile is None:
+                return False
+            if name is None:
+                raise ValueError("Invalid display name")
+            voter_id = profile["voter_id"]
+            connection.execute("UPDATE browser_profiles SET display_name = ? WHERE voter_id = ?", (name, voter_id))
+            snapshot = self.load_day(connection, day)
+            if snapshot and not snapshot["winner"] and voter_id in snapshot.get("names", {}):
+                snapshot["names"][voter_id] = name
+                self.save_day(connection, snapshot)
+            return True
 
     def records(self):
         with self.connection() as connection:
@@ -87,8 +160,11 @@ class HistoryStore:
         for user in snapshot["users"]:
             snapshot["votes"][user] = ([pass_value] if source.get("passed", {}).get(user)
                                        else list(dict.fromkeys(source["votes"].get(user, []))))
+        names = {user: source["names"][user] for user in snapshot["users"] if user in source.get("names", {})}
+        if names:
+            snapshot["names"] = names
         snapshot["winner"] = source.get("winner")
-        if not snapshot["winner"] and not any(snapshot["votes"].values()):
+        if not names and not snapshot["winner"] and not any(snapshot["votes"].values()):
             return False
         with self.connection() as connection:
             with connection:
@@ -99,13 +175,16 @@ class HistoryStore:
 
 def summarize(records, today, period, pass_value, special_outcome):
     cutoff = today - timedelta(days=int(period) - 1) if period != "all" else None
-    selected = [record for record in records if record["date"] <= today and (cutoff is None or record["date"] >= cutoff)]
+    selected = sorted((record for record in records
+                       if record["date"] <= today and (cutoff is None or record["date"] >= cutoff)),
+                      key=lambda record: record["date"], reverse=True)
     restaurant_votes, restaurant_wins = Counter(), Counter()
     participant_stats = {}
     days = []
     responses = passes = eligible = spins = special = 0
     for record in selected:
         users = record["users"]
+        names = record.get("names", {})
         counts = Counter()
         ballots = []
         day_responses = day_passes = 0
@@ -115,14 +194,15 @@ def summarize(records, today, period, pass_value, special_outcome):
             passed = pass_value in raw
             picks = list(dict.fromkeys(p for p in raw if p in allowed and p != pass_value)) if not passed else []
             responded = passed or bool(picks)
-            stats = participant_stats.setdefault(user, {"name": user, "responses": 0, "passes": 0, "eligible": 0})
+            name = names.get(user, user)
+            stats = participant_stats.setdefault(user, {"name": name, "responses": 0, "passes": 0, "eligible": 0})
             stats["eligible"] += 1
             stats["responses"] += int(responded)
             stats["passes"] += int(passed)
             day_responses += int(responded)
             day_passes += int(passed)
             counts.update(picks)
-            ballots.append({"user": user, "picks": picks, "passed": passed})
+            ballots.append({"user": name, "picks": picks, "passed": passed})
         responses += day_responses
         passes += day_passes
         eligible += len(users)

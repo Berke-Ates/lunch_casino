@@ -72,7 +72,7 @@
             <input type="hidden" name="theme" value="{{ theme_choice }}">
             <button type="submit">{{ t("Apply") }}</button>
         </form>
-        <p class="tracking muted">{% if stats.first_recorded %}{{ t("Tracking since {date}. Earlier lunches were not saved.", date=format_date(stats.first_recorded)) }}{% else %}{{ t("Tracking starts with your next vote or spin. Earlier lunches were not saved.") }}{% endif %}</p>
+        <p class="tracking muted">{% if stats.first_recorded %}{{ t("Tracking since {date}. Earlier lunches were not saved.", date=format_date(stats.first_recorded)) }}{% else %}{{ t("Tracking starts when someone joins or spins the wheel. Earlier lunches were not saved.") }}{% endif %}</p>
         {% if stats.days %}
         <section class="metrics" aria-label="{{ t("Summary statistics") }}">
             <div class="card metric">{{ t("Recorded days") }}<strong>{{ stats.recorded_days }}</strong><small>{{ t("Days with voting activity") }}</small></div>
@@ -117,7 +117,7 @@
             </ol>
         </section>
         {% else %}
-        <section class="card empty"><h2>{% if stats.first_recorded %}{{ t("No lunches in this period") }}{% else %}{{ t("The ledger is waiting") }}{% endif %}</h2><p>{% if stats.first_recorded %}{{ t("Try a wider date range to see earlier votes and outcomes.") }}{% else %}{{ t("Cast a vote or spin the wheel. Your daily choices and results will appear here and stay saved for future lunches.") }}{% endif %}</p><a href="{{ url_for('index', theme=theme_choice) }}">{{ t("Back to today's vote →") }}</a></section>
+        <section class="card empty"><h2>{% if stats.first_recorded %}{{ t("No lunches in this period") }}{% else %}{{ t("The ledger is waiting") }}{% endif %}</h2><p>{% if stats.first_recorded %}{{ t("Try a wider date range to see earlier votes and outcomes.") }}{% else %}{{ t("Join today's vote to start recording participation.") }}{% endif %}</p><a href="{{ url_for('index', theme=theme_choice) }}">{{ t("Back to today's vote →") }}</a></section>
         {% endif %}
     </main>
 </body>

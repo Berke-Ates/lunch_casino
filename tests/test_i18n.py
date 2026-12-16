@@ -63,6 +63,41 @@ class LocalizationTests(unittest.TestCase):
         self.assertEqual(i18n.translate({'Hello {name}': 'Hallo {wrong}'}, 'Hello {name}', name='Alex'), 'Hello Alex')
         self.assertEqual(i18n.catalog('fr', self.directory)['_name'], 'fr')
 
+    def test_language_picker_shows_configured_names_and_current_choice_on_both_pages(self):
+        self.override('fr', {'_name': 'Français canadien', 'Language': 'Langue'})
+        self.override('de', {'_name': 'Schweizer Hochdeutsch'})
+        for route in ('/', '/history'):
+            with self.subTest(route=route):
+                page = self.client.get(route, query_string={'lang': 'fr', 'theme': 'winter', 'period': 'all'}).get_data(as_text=True)
+                self.assertIn('aria-controls="language-menu" aria-expanded="false" aria-label="Langue: Français canadien"', page)
+                self.assertIn('id="language-menu" role="group" aria-labelledby="language-picker" hidden', page)
+                self.assertIn('data-language="fr" lang="fr" aria-current="true">Français canadien</button>', page)
+                self.assertIn('data-language="de" lang="de">Schweizer Hochdeutsch</button>', page)
+                self.assertIn('data-language="en" lang="en">English</button>', page)
+                self.assertIn('/theme/winter/theme.css', page)
+                if route == '/history':
+                    self.assertRegex(page, r'<option value="all"\s+selected>')
+                    self.assertNotIn('id="tp-btn"', page)
+
+    def test_single_language_hides_language_picker_without_hiding_theme_picker(self):
+        self.settings['languages'] = ['en']
+        vote = self.client.get('/').get_data(as_text=True)
+        self.assertIn('id="tp-btn"', vote)
+        self.assertNotIn('id="language-picker"', vote)
+        history = self.client.get('/history').get_data(as_text=True)
+        self.assertNotIn('id="preference-pickers"', history)
+
+    def test_theme_picker_keeps_existing_choices_and_scheduled_theme_label(self):
+        with patch.object(lunch.themes, 'scheduled', return_value='winter'):
+            page = self.client.get('/?lang=en&theme=auto').get_data(as_text=True)
+        winter = lunch.themes.info('winter')
+        label = f"{winter['emoji']} {winter['title']}"
+        self.assertIn(f'>{label}</button>', page[page.index('id="tp-btn"'):page.index('id="tp-menu"')])
+        self.assertIn(f'data-theme="auto" aria-current="true">📅 Auto — Today: {label}', page)
+        self.assertIn('data-theme="none">🎰 Classic</button>', page)
+        self.assertCountEqual(re.findall(r' data-theme="([^"]+)"', page),
+                              ['auto', 'none', *(theme['name'] for theme in lunch.themes.listing())])
+
     def test_catalog_and_branding_escape_html_and_script_context(self):
         payload = '</script><script>alert("x")</script>'
         self.settings['title'] = payload

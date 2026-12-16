@@ -272,24 +272,12 @@ INDEX_TEMPLATE = """
             #winner-display { font-size: 30px; overflow-wrap: anywhere; }
             nav a { display: inline-block; margin-bottom: 10px; }
         }
-
-
-        /* --- THEME PICKER (not themeable on purpose) --- */
-        #theme-picker { position: fixed; left: 14px; bottom: 14px; z-index: 2000; font-family: 'Roboto', sans-serif; }
-        #theme-picker .tp-btn { display: block; width: auto; margin: 0; padding: 8px 14px; font-size: 14px; border-radius: 20px; text-transform: none; letter-spacing: 0; background: rgba(20,20,28,0.92); color: #fff; border: 1px solid rgba(255,255,255,0.35); box-shadow: 0 2px 10px rgba(0,0,0,0.5); }
-        #theme-picker .tp-btn:hover { transform: none; box-shadow: 0 2px 12px rgba(0,0,0,0.7); }
-        #theme-picker .tp-menu { display: none; position: absolute; left: 0; bottom: 44px; max-height: 70vh; overflow-y: auto; min-width: 230px; background: rgba(20,20,28,0.97); border: 1px solid rgba(255,255,255,0.35); border-radius: 12px; padding: 6px; box-shadow: 0 4px 20px rgba(0,0,0,0.7); }
-        #theme-picker.open .tp-menu { display: block; }
-        #theme-picker .tp-item { display: block; width: 100%; margin: 0; padding: 8px 12px; text-align: left; font-size: 14px; font-weight: normal; text-transform: none; letter-spacing: 0; background: transparent; color: #eee; border: none; border-radius: 8px; }
-        #theme-picker .tp-item:hover { background: rgba(255,255,255,0.12); transform: none; box-shadow: none; }
-        #theme-picker .tp-item.sel { background: rgba(255,255,255,0.2); font-weight: bold; }
-        #theme-picker .tp-sep { height: 1px; background: rgba(255,255,255,0.2); margin: 4px 6px; }
     </style>
     {% if theme %}<link rel="stylesheet" href="/theme/{{ theme }}/theme.css">{% endif %}
+    {% include "preference_picker_styles.html" %}
 </head>
 <body>
     <h1>🎰 {{ site_title }} 🎰</h1>
-    {% include "language_picker.html" %}
     <nav aria-label="{{ t("Main navigation") }}" style="text-align:center; margin-bottom:24px;">
         <a href="{{ url_for('index', theme=theme_choice) }}" aria-current="page" style="color:#c5c6c7; margin-right:24px;">{{ t("Today's vote") }}</a>
         <a href="{{ url_for('history', theme=theme_choice) }}" style="color:#d4af37;">{{ t("Statistics & history") }}</a>
@@ -655,31 +643,7 @@ INDEX_TEMPLATE = """
         setInterval(poll, 2000);
     </script>
 
-    <div id="theme-picker">
-        <button type="button" class="tp-btn" id="tp-btn">{% if theme %}{% for t in theme_list %}{% if t.name == theme %}{{ t.emoji }} {{ t.title }}{% endif %}{% endfor %}{% else %}🎰 {{ t("Classic") }}{% endif %}</button>
-        <div class="tp-menu" id="tp-menu">
-            <button type="button" class="tp-item{% if theme_choice == 'auto' %} sel{% endif %}" data-theme="auto">📅 {{ t("Auto") }}{% if theme_auto %} — {{ t("Today") }}: {{ theme_auto.emoji }} {{ theme_auto.title }}{% else %} — {{ t("No scheduled theme today") }}{% endif %}</button>
-            <button type="button" class="tp-item{% if theme_choice == 'none' %} sel{% endif %}" data-theme="none">🎰 {{ t("Classic") }}</button>
-            <div class="tp-sep"></div>
-            {% for t in theme_list %}<button type="button" class="tp-item{% if theme_choice == t.name %} sel{% endif %}" data-theme="{{ t.name }}">{{ t.emoji }} {{ t.title }}</button>{% endfor %}
-        </div>
-    </div>
-    <script>
-        try {
-            (function () {
-                var p = document.getElementById('theme-picker');
-                document.getElementById('tp-btn').addEventListener('click', function (e) { e.stopPropagation(); p.classList.toggle('open'); });
-                document.addEventListener('click', function () { p.classList.remove('open'); });
-                p.querySelectorAll('.tp-item').forEach(function (b) {
-                    b.addEventListener('click', function () {
-                        var t = b.getAttribute('data-theme');
-                        document.cookie = 'theme=' + (t === 'auto' ? '' : t) + '; path=/; SameSite=Lax; max-age=' + (t === 'auto' ? 0 : 31536000);
-                        location.href = location.pathname;
-                    });
-                });
-            })();
-        } catch (e) {}
-    </script>
+    {% with show_theme_picker=true %}{% include "preference_pickers.html" %}{% endwith %}
 </body>
 </html>
 """

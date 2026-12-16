@@ -50,6 +50,7 @@
         @media (max-width: 380px) { .metrics { grid-template-columns: 1fr; } nav { gap: 14px; } }
     </style>
     {% if theme %}<link rel="stylesheet" href="{{ url_for('theme_file', name=theme, filename='theme.css') }}">{% endif %}
+    {% if languages|length > 1 %}{% include "preference_picker_styles.html" %}{% endif %}
 </head>
 <body>
     <header>
@@ -60,7 +61,6 @@
             <a href="{{ url_for('history', period=period, theme=theme_choice) }}" aria-current="page">{{ t("Statistics & history") }}</a>
         </nav>
     </header>
-    {% include "language_picker.html" %}
     <main>
         <form class="filters" method="get" action="{{ url_for('history') }}">
             <label for="period">{{ t("Show") }}</label>
@@ -120,5 +120,6 @@
         <section class="card empty"><h2>{% if stats.first_recorded %}{{ t("No lunches in this period") }}{% else %}{{ t("The ledger is waiting") }}{% endif %}</h2><p>{% if stats.first_recorded %}{{ t("Try a wider date range to see earlier votes and outcomes.") }}{% else %}{{ t("Join today's vote to start recording participation.") }}{% endif %}</p><a href="{{ url_for('index', theme=theme_choice) }}">{{ t("Back to today's vote →") }}</a></section>
         {% endif %}
     </main>
+    {% include "preference_pickers.html" %}
 </body>
 </html>

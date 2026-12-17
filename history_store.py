@@ -1,5 +1,5 @@
 """Durable daily ballots; every mutation reads and writes under one SQLite lock."""
-from collections import Counter
+from collections import Counter, defaultdict
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 import hashlib
@@ -12,6 +12,7 @@ from uuid import uuid4
 
 
 BROWSER_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
+BROWSER_ID_PREFIX = "browser-v1:"
 
 
 class HistoryStore:
@@ -118,7 +119,7 @@ class HistoryStore:
                     raise ValueError("Invalid display name")
                 token = secrets.token_urlsafe(32)
                 token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
-                voter_id = f"browser-v1:{uuid4().hex}"
+                voter_id = f"{BROWSER_ID_PREFIX}{uuid4().hex}"
                 connection.execute("INSERT INTO browser_profiles VALUES (?, ?, ?)", (token_hash, voter_id, name))
 
             snapshot = self.reconcile(snapshot, (), options) if snapshot else self.empty(day, (), options)
@@ -180,6 +181,7 @@ def summarize(records, today, period, pass_value, special_outcome):
                       key=lambda record: record["date"], reverse=True)
     restaurant_votes, restaurant_wins = Counter(), Counter()
     participant_stats = {}
+    participant_dates = defaultdict(set)
     days = []
     responses = passes = eligible = spins = special = 0
     for record in selected:
@@ -196,6 +198,7 @@ def summarize(records, today, period, pass_value, special_outcome):
             responded = passed or bool(picks)
             name = names.get(user, user)
             stats = participant_stats.setdefault(user, {"name": name, "responses": 0, "passes": 0, "eligible": 0})
+            participant_dates[user].add(record["date"])
             stats["eligible"] += 1
             stats["responses"] += int(responded)
             stats["passes"] += int(passed)
@@ -222,7 +225,26 @@ def summarize(records, today, period, pass_value, special_outcome):
     restaurants = [{"name": name, "votes": restaurant_votes[name], "wins": restaurant_wins[name]}
                    for name in restaurant_votes.keys() | restaurant_wins.keys()]
     restaurants.sort(key=lambda item: (-item["votes"], -item["wins"], item["name"].casefold()))
-    people = sorted(participant_stats.values(), key=lambda item: (-item["responses"], item["name"].casefold()))
+
+    # Coalesce the display rows only when the legacy and browser records cannot overlap.
+    ids_by_name = defaultdict(list)
+    for user, stats in participant_stats.items():
+        ids_by_name[stats["name"]].append(user)
+    people_by_id = participant_stats.copy()
+    for ids in ids_by_name.values():
+        if len(ids) != 2:
+            continue
+        first, second = ids
+        if first.startswith(BROWSER_ID_PREFIX) == second.startswith(BROWSER_ID_PREFIX):
+            continue
+        if not participant_dates[first].isdisjoint(participant_dates[second]):
+            continue
+        combined = participant_stats[first].copy()
+        for field in ("responses", "passes", "eligible"):
+            combined[field] += participant_stats[second][field]
+        people_by_id[first] = combined
+        del people_by_id[second]
+    people = sorted(people_by_id.values(), key=lambda item: (-item["responses"], item["name"].casefold()))
     return {"days": days, "recorded_days": len(days), "spins": spins, "special": special,
             "responses": responses, "passes": passes, "eligible": eligible,
             "participation": round(100 * responses / eligible) if eligible else 0,

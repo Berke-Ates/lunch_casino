@@ -386,6 +386,53 @@ print(json.dumps({'winner': state['winner'], 'votes': state['votes']}))'''
         self.assertEqual(len(self.stats()['people']), 4)
         self.assertEqual(self.stats()['eligible'], 4)
 
+    def test_history_merges_disjoint_legacy_and_browser_rows(self):
+        store = lunch.get_store()
+        legacy_day = self.today - timedelta(days=1)
+        store.update(legacy_day, ['Alex'], lunch.OPTIONS,
+                     lambda record: record['votes'].update(Alex=['Pizza']))
+        self.join()
+        self.vote(**{'pass': '1'})
+        records = store.records()
+
+        stats = self.stats()
+        self.assertEqual(stats['people'], [{'name': 'Alex', 'responses': 2, 'passes': 1, 'eligible': 2}])
+        self.assertEqual((stats['responses'], stats['passes'], stats['eligible']), (2, 1, 2))
+        self.assertEqual(stats['restaurants'], [{'name': 'Pizza', 'votes': 1, 'wins': 0}])
+        self.assertEqual([day['ballots'] for day in stats['days']], [
+            [{'user': 'Alex', 'picks': [], 'passed': True}],
+            [{'user': 'Alex', 'picks': ['Pizza'], 'passed': False}],
+        ])
+        self.assertEqual(store.records(), records)
+
+    def test_history_keeps_ambiguous_names_separate_across_days(self):
+        self.join('Alex', lunch.app.test_client())
+        self.today += timedelta(days=7)
+        lunch.get_store().update(self.today, ['Alex'], lunch.OPTIONS,
+                                 lambda record: record['votes'].update(Alex=['Pizza']))
+        self.today += timedelta(days=1)
+        self.join()
+        self.vote(**{'pass': '1'})
+
+        self.assertEqual(self.stats()['people'], [
+            {'name': 'Alex', 'responses': 1, 'passes': 1, 'eligible': 1},
+            {'name': 'Alex', 'responses': 1, 'passes': 0, 'eligible': 1},
+            {'name': 'Alex', 'responses': 0, 'passes': 0, 'eligible': 1},
+        ])
+        self.assertEqual(self.stats('7')['people'], [{'name': 'Alex', 'responses': 2, 'passes': 1, 'eligible': 2}])
+
+    def test_history_counts_same_day_nonresponses_when_checking_for_overlap(self):
+        store = lunch.get_store()
+        store.update(self.today, ['Alex', 'Sam'], lunch.OPTIONS,
+                     lambda record: record['votes'].update(Sam=['Pizza']))
+        self.join()
+
+        self.assertEqual(self.stats()['people'], [
+            {'name': 'Sam', 'responses': 1, 'passes': 0, 'eligible': 1},
+            {'name': 'Alex', 'responses': 0, 'passes': 0, 'eligible': 1},
+            {'name': 'Alex', 'responses': 0, 'passes': 0, 'eligible': 1},
+        ])
+
     def test_history_escapes_custom_options_and_navigation_keeps_theme(self):
         self.join()
         self.vote(custom_option='<script>alert(1)</script>')
